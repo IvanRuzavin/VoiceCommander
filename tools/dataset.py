@@ -56,8 +56,10 @@ with tarfile.open(args.words, 'r|gz') as t:
         a, rate = soundfile.read(io.BytesIO(t.extractfile(m).read()), dtype='float32')
         a = soxr.resample(a, rate, 16000) * 32767; count[word] += 1
         test = split.get(link + word) == 'TEST'
-        # Real recordings of our own words are too few to train on: they are the reality check.
-        add(np.clip(a, -32768, 32767).astype(np.int16), CLASSES.index(said[word]) if word in said else OTHER, 2 if test or word in said else 0, 'real'); real += 1
+        # Half of the real recordings of our own words are the reality check. The others are needed in
+        # training: otherwise the network learns that a real voice never says a command.
+        if word in said: test = count[word] % 2 == 0
+        add(np.clip(a, -32768, 32767).astype(np.int16), CLASSES.index(said[word]) if word in said else OTHER, 2 if test else 0, 'real'); real += 1
 print(real, 'real Russian words,', {k: v for k, v in ((CLASSES.index(said[w]), count[w]) for w in said if count[w])}, f'{time.time() - t0:.0f}s', flush=True)
 
 n = 0

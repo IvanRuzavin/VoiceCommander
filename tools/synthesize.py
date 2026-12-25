@@ -53,6 +53,7 @@ for n, (path, speaker, text, name, split) in enumerate(jobs):
     if n % 200 == 199: print(f'part {part}: {n + 1} of {len(jobs)}', flush=True)
     if path != loaded:
         model, loaded = PiperVoice.load(path), path; phonemes = {}
+        model.config.espeak_voice = 'ru'        # an English voice would spell Russian words letter by letter
         model.session = onnxruntime.InferenceSession(path, one, providers=['CPUExecutionProvider'])
     if text not in phonemes: phonemes[text] = [c for s in model.phonemize(text) for c in s]
     ph = phonemes[text]

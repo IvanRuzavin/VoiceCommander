@@ -74,6 +74,23 @@ def moved(x, shift):
     return torch.where((i >= 0) & (i < N), x.gather(1, i.clamp(0, N - 1)), torch.zeros((), device=dev))
 
 
+def other_voice(x, l):
+    """Speak faster or slower with a higher or lower voice, around the middle of the clip."""
+    r = torch.maximum(0.8 + 0.45 * torch.rand(len(x), device=dev), l / (fe.SAMPLES - 400.0))
+    i = (torch.arange(N, device=dev)[None] - N / 2) * r[:, None] + N / 2
+    a = i.floor().long(); f = i - a; ok = (a >= 0) & (a < N - 1); a = a.clamp(0, N - 2)
+    return torch.where(ok, x.gather(1, a) * (1 - f) + x.gather(1, a + 1) * f, torch.zeros((), device=dev)), (l / r).long()
+
+
+def other_microphone(x):
+    """A random smooth frequency response, sometimes without the highs. Also hides where a clip came from."""
+    n = len(x); s = torch.fft.rfft(x); k = s.shape[1]
+    db = F.interpolate(torch.randn(n, 1, 9, device=dev) * 5, k, mode='linear')[:, 0]
+    top = 3000 + 5000 * torch.rand(n, 1, device=dev); hz = torch.linspace(0, 8000, k, device=dev)[None]
+    db = db - ((hz - top).clamp(min=0) / 25).clamp(max=60) * (torch.rand(n, 1, device=dev) < 0.4)
+    return torch.fft.irfft(s * 10 ** (db / 20), N)
+
+
 def echo(x):
     """A room: direct sound plus a decaying random tail."""
     n = len(x); t = torch.arange(8000, device=dev)[None] / 16000
@@ -85,7 +102,7 @@ def echo(x):
 
 def augment(x, y, l, other, phrase):
     """l: length of the word; other: clips of other speech to put next to it; phrase: clip is "рамка, <word>"."""
-    n = len(x); u = lambda: torch.rand(n, 1, device=dev); l = l[:, None]
+    x, l = other_voice(x, l); n = len(x); u = lambda: torch.rand(n, 1, device=dev); l = l[:, None]
     slack = (fe.SAMPLES - l).clamp(min=0) / 2 + 0.04 * l
     x = x * 10 ** (u() * 0.3)
     # A continuous stream also shows half words: those must not count as the word.
@@ -96,7 +113,7 @@ def augment(x, y, l, other, phrase):
     # Speech goes on: another word right before or after, mostly for the "other" class.
     more = (u() < torch.where(y[:, None] == OTHER, 0.5, 0.3))
     x = x + more * moved(other, (torch.where(u() < 0.6, -1, 1) * (fe.SAMPLES / 2 + l / 2) * (0.75 + 0.25 * u())).long())
-    x = echo(x)
+    x = other_microphone(echo(x))
     quiet = torch.rand(n, device=dev) < 0.12; y = torch.where(quiet, SILENCE, y)
     x = torch.where(quiet[:, None], torch.zeros_like(x), x)
     # Random microphone colouring: a one-tap filter, brighter or duller.
@@ -140,10 +157,10 @@ net = Net(len(classes)).to(dev)
 opt = torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=1e-3)
 is_phrase = torch.from_numpy(np.char.find(src, 'phrase/') >= 0)
 train = np.where(S == 0)[0]; bs = 256; steps = 240
-# Half of every batch are the commands, evenly; your own recordings count 15 times, phrases 4 times.
+# Half of every batch are the commands, evenly; real recordings count 15 times, phrases 4 times.
 ty = z['Y'][train]; weight = np.where(ty == OTHER, 0.5 / max(1, (ty == OTHER).sum()), 0.0)
 for c in range(OTHER):
-    k = ty == c; g = np.where(src[train][k] == 'own', 15.0, np.where(is_phrase.numpy()[train][k], 4.0, 1.0)); weight[k] = 0.5 / OTHER * g / g.sum()
+    k = ty == c; g = np.where(np.isin(src[train][k], ('own', 'real')), 15.0, np.where(is_phrase.numpy()[train][k], 4.0, 1.0)); weight[k] = 0.5 / OTHER * g / g.sum()
 k = (ty == OTHER) & np.char.startswith(src[train], 'synth'); weight[k] *= 3        # lookalikes
 weight /= weight.sum(); others = train[ty == OTHER]
 sched = torch.optim.lr_scheduler.OneCycleLR(opt, 6e-3, total_steps=args.epochs * steps)

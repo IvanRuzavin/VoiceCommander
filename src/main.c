@@ -24,9 +24,9 @@
 #define HOPS_PER_RUN        3U      /* the network runs every 60 ms */
 #define FULL_WINDOW         (KWS_FRAMES / HOPS_PER_RUN + 1U) /* runs until the network's window holds only fresh audio */
 #define SMOOTH              4       /* results averaged before deciding */
-#define WAKE_THRESHOLD      0.70f
-#define COMMAND_THRESHOLD   0.70f
-#define FRAME_THRESHOLD     0.45f   /* "рамка": may be cut short by the word after it */
+#define WAKE_THRESHOLD      0.60f
+#define COMMAND_THRESHOLD   0.60f
+#define FRAME_THRESHOLD     0.30f   /* "рамка": may be cut short by the word after it */
 #define FRAME_MS            3500U   /* how long after "рамка" its command may come */
 #define LISTEN_MS           5000U
 #define ECHO_TAIL_MS        250U    /* room echo after a reply */
