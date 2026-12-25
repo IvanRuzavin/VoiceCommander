@@ -1,0 +1,13 @@
+build/
+.mikrobus/
+__pycache__/
+*.pt
+# Wi-Fi credentials: never commit
+src/secrets.h
+
+# MikroBUS C setup: target sources copied from the package store
+/mikroe/core/
+/mikroe/mikrosdk/
+/mikroe/config.manifest.json
+/mikroe/core.manifest.json
+/mikroe/mikrosdk.manifest.json

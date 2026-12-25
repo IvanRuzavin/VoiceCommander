@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "setupId": "ra8m1-voice-user-demonstration-kit---r7fa8m1ahecbd-b03bd83f",
+  "setupName": "RA8M1 Voice User Demonstration Kit - R7FA8M1AHECBD",
+  "setupBuiltAt": "2026-12-25T10:25:24.474Z",
+  "mcu": "R7FA8M1AHECBD",
+  "mode": "full-sdk",
+  "appliedAt": "2026-12-25T10:43:55.305Z",
+  "components": {
+    "config": {
+      "setup": "ra8m1-voice-user-demonstration-kit---r7fa8m1ahecbd-b03bd83f",
+      "files": 3
+    },
+    "core": {
+      "package": "core:arm_gcc_clang_ra8m1@2.0.13",
+      "repository": "MikroElektronika/core_packages",
+      "repositoryPath": "ARM/gcc_clang",
+      "files": 114
+    },
+    "mikrosdk": {
+      "package": "sdk:mikrosdk@2.21.2",
+      "version": "2.21.0",
+      "repository": "MikroElektronika/mikrosdk_v2",
+      "files": 15362
+    }
+  }
+}
