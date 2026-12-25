@@ -85,14 +85,26 @@ static float dot(const float *restrict a, const float *restrict b, int n)
     return sum;
 }
 
+/* The weights are stored as 16-bit integers with one scale per layer. */
+typedef struct { const short *w; float scale; const float *bias; } layer_t;
+#define LAYER(name) (&(const layer_t){ name##_w, name##_s, name##_b })
+
+static const float *unpack(const layer_t *l, int from, int n)
+{
+    static float w[9 * 72];
+    const short *restrict q = l->w + from;
+    for (int i = 0; i < n; ++i) w[i] = (float)q[i] * l->scale;
+    return w;
+}
+
 /* in has PAD zeroed frames before and after its frames; returns the output length. */
-static int conv(const float *in, int frames, int ci, float *out, int co, int kernel, int stride,
-                const float *w, const float *bias)
+static int conv(const float *in, int frames, int ci, float *out, int co, int kernel, int stride, const layer_t *l)
 {
     int count = (frames - 1) / stride + 1;
-    for (int t = 0; t < count; ++t) {
-        const float *x = in + (t * stride - kernel / 2) * ci;
-        for (int o = 0; o < co; ++o) out[t * co + o] = dot(x, w + o * kernel * ci, kernel * ci) + bias[o];
+    for (int o = 0; o < co; ++o) {
+        const float *w = unpack(l, o * kernel * ci, kernel * ci);
+        for (int t = 0; t < count; ++t)
+            out[t * co + o] = dot(in + (t * stride - kernel / 2) * ci, w, kernel * ci) + l->bias[o];
     }
     return count;
 }
@@ -102,15 +114,14 @@ static float buf_a[(FRAMES + 2 * PAD) * MAX_CH], buf_b[(FRAMES + 2 * PAD) * MAX_
 
 static void relu(float *x, int n) { for (int i = 0; i < n; ++i) x[i] = x[i] > 0.0f ? x[i] : 0.0f; }
 
-static int block(int frames, int ci, int co, const float *w1, const float *b1, const float *w2,
-                 const float *b2, const float *ws, const float *bs)
+static int block(int frames, int ci, int co, const layer_t *first, const layer_t *second, const layer_t *skip)
 {
-    int n = conv(buf_a + PAD * ci, frames, ci, buf_c, co, 1, 2, ws, bs);
+    int n = conv(buf_a + PAD * ci, frames, ci, buf_c, co, 1, 2, skip);
     memset(buf_b, 0, sizeof(buf_b));
-    conv(buf_a + PAD * ci, frames, ci, buf_b + PAD * co, co, 9, 2, w1, b1);
+    conv(buf_a + PAD * ci, frames, ci, buf_b + PAD * co, co, 9, 2, first);
     relu(buf_b + PAD * co, n * co);
     memset(buf_a, 0, sizeof(buf_a));
-    conv(buf_b + PAD * co, n, co, buf_a + PAD * co, co, 9, 1, w2, b2);
+    conv(buf_b + PAD * co, n, co, buf_a + PAD * co, co, 9, 1, second);
     float *out = buf_a + PAD * co;
     for (int i = 0; i < n * co; ++i) out[i] += buf_c[i];
     relu(out, n * co);
@@ -130,18 +141,18 @@ const float *kws_run(void)
     for (int i = 0; i < FRAMES * MELS; ++i) in[i] -= mean;
 
     memset(buf_a, 0, sizeof(buf_a));
-    conv(in, FRAMES, MELS, buf_a + PAD * 24, 24, 3, 1, c0_w, c0_b);
+    conv(in, FRAMES, MELS, buf_a + PAD * 24, 24, 3, 1, LAYER(c0));
     relu(buf_a + PAD * 24, FRAMES * 24);
-    int n = block(FRAMES, 24, 36, b0c1_w, b0c1_b, b0c2_w, b0c2_b, b0cs_w, b0cs_b);
-    n = block(n, 36, 48, b1c1_w, b1c1_b, b1c2_w, b1c2_b, b1cs_w, b1cs_b);
-    n = block(n, 48, 72, b2c1_w, b2c1_b, b2c2_w, b2c2_b, b2cs_w, b2cs_b);
+    int n = block(FRAMES, 24, 36, LAYER(b0c1), LAYER(b0c2), LAYER(b0cs));
+    n = block(n, 36, 48, LAYER(b1c1), LAYER(b1c2), LAYER(b1cs));
+    n = block(n, 48, 72, LAYER(b2c1), LAYER(b2c2), LAYER(b2cs));
 
     float pooled[72] = { 0 }, top = -1e9f, total = 0.0f;
     const float *x = buf_a + PAD * 72;
     for (int t = 0; t < n; ++t) for (int c = 0; c < 72; ++c) pooled[c] += x[t * 72 + c];
     for (int c = 0; c < 72; ++c) pooled[c] /= (float)n;
     for (int k = 0; k < KWS_CLASSES; ++k) {
-        probs[k] = dot(pooled, fc_w + k * 72, 72) + fc_b[k];
+        probs[k] = dot(pooled, unpack(LAYER(fc), k * 72, 72), 72) + fc_b[k];
         if (probs[k] > top) top = probs[k];
     }
     for (int k = 0; k < KWS_CLASSES; ++k) total += probs[k] = expf(probs[k] - top);

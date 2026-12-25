@@ -15,7 +15,7 @@ ap = argparse.ArgumentParser()
 for a in ('synth', 'words', 'splits', 'english', 'own', 'out'): ap.add_argument('--' + a)
 args = ap.parse_args()
 LEN, OTHER = 21000, CLASSES.index('_other'); t0 = time.time()
-X = np.lib.format.open_memmap(args.out + '.clips.npy', 'w+', np.int16, (130000, LEN))
+X = np.lib.format.open_memmap(args.out + '.clips.npy', 'w+', np.int16, (132000, LEN))
 Y, S, L, SRC, noise = [], [], [], [], []
 
 
@@ -51,13 +51,13 @@ with tarfile.open(args.words, 'r|gz') as t:
     for m in t:
         if not m.name.endswith('.opus'): continue
         word, link = m.name.split('/')[-2:]
+        if len(Y) > 112000 and word not in said: continue
         if count[word] >= (10000 if word in said else 400 if word in LOOKALIKES else 6): continue
         a, rate = soundfile.read(io.BytesIO(t.extractfile(m).read()), dtype='float32')
         a = soxr.resample(a, rate, 16000) * 32767; count[word] += 1
         test = split.get(link + word) == 'TEST'
         # Real recordings of our own words are too few to train on: they are the reality check.
         add(np.clip(a, -32768, 32767).astype(np.int16), CLASSES.index(said[word]) if word in said else OTHER, 2 if test or word in said else 0, 'real'); real += 1
-        if len(Y) > 112000: break
 print(real, 'real Russian words,', {k: v for k, v in ((CLASSES.index(said[w]), count[w]) for w in said if count[w])}, f'{time.time() - t0:.0f}s', flush=True)
 
 n = 0

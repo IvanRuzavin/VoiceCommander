@@ -2,10 +2,12 @@
  * VoiceCommander: an offline voice assistant for the VK-RA8M1 voice kit.
  *
  *   "Эй, Сова"                -> "Слушаю", blue LED on: listening for a command
- *   "Включить" / "Выключить"  -> the SoVa DigiFrame on / dark (the green LED follows)
- *   "Ярче" / "Тускнее"        -> its brightness
- *   "Часы" "Погода" "Воздух"  -> its screens
- *   "Сердце" / "Картинка"     -> the heart / the next picture
+ *   "Рамка, ..."              -> a command for the SoVa DigiFrame:
+ *       "включить" / "выключить"          on / dark (the green LED follows)
+ *       "ярче" / "тускнее"                brightness
+ *       "часы" "погода" "воздух"          screens
+ *       "сердце" / "следующая картинка"   the heart / the next picture
+ *   "Помощь"                  -> says what it understands
  *   "Отмена"                  -> cancel
  *
  * The board does not listen while it speaks. Button S1 replaces the wake word.
@@ -24,6 +26,8 @@
 #define SMOOTH              4       /* results averaged before deciding */
 #define WAKE_THRESHOLD      0.70f
 #define COMMAND_THRESHOLD   0.70f
+#define FRAME_THRESHOLD     0.45f   /* "рамка": may be cut short by the word after it */
+#define FRAME_MS            3500U   /* how long after "рамка" its command may come */
 #define LISTEN_MS           5000U
 #define ECHO_TAIL_MS        250U    /* room echo after a reply */
 
@@ -35,8 +39,8 @@ static float recent[SMOOTH][KWS_CLASSES];
 static unsigned recent_next, results;
 static float smoothed[KWS_CLASSES];
 
-static bool listening, lamp_on = true;
-static uint32_t listen_since, quiet_until;
+static bool listening, frame_named, lamp_on = true;
+static uint32_t frame_since, listen_since, quiet_until;
 static uint8_t brightness = 10;
 
 static const uint8_t *pending_reply;
@@ -81,6 +85,7 @@ static void show(int mode, int picture)
 static void start_listening(void)
 {
     listening = true;
+    frame_named = false;
     pin_write(PIN_LED_BLUE, true);
     SAY(yes);
 }
@@ -91,7 +96,8 @@ static void stop_listening(void)
     pin_write(PIN_LED_BLUE, false);
 }
 
-static bool run_command(int word)
+/* What the DigiFrame does; needs "рамка" first. */
+static bool run_frame_command(int word)
 {
     static int picture = PICTURE_HEART;
     switch (word) {
@@ -104,7 +110,6 @@ static bool run_command(int word)
     case KW_VOZDUKH: show(FRAME_AIR, FRAME_KEEP); SAY(air); break;
     case KW_SERDTSE: picture = PICTURE_HEART; show(FRAME_PICTURE, picture); SAY(heart); break;
     case KW_KARTINKA: picture = (picture + 1) % PICTURE_COUNT; show(FRAME_PICTURE, picture); SAY(picture); break;
-    case KW_OTMENA: SAY(okay); break;
     default:      return false;
     }
     lamp_update();
@@ -139,9 +144,22 @@ static void handle_result(const float *probs)
         }
         return;
     }
+    if (smoothed[KW_RAMKA] > FRAME_THRESHOLD) {
+        if (!frame_named) log_printf("[command] ramka %d%%\n", (int)(smoothed[KW_RAMKA] * 100));
+        frame_named = true;
+        frame_since = listen_since = millis();
+    }
+    if (frame_named && millis() - frame_since > FRAME_MS) frame_named = false;
     if (p > COMMAND_THRESHOLD) {
-        if (run_command(word)) {
+        if (word == KW_POMOSHCH) {
+            log_printf("[command] pomoshch %d%%\n", (int)(p * 100));
+            frame_named = false;
+            SAY(help);              /* and keep listening for the command */
+            return;
+        }
+        if (word == KW_OTMENA || (frame_named && run_frame_command(word))) {
             log_printf("[command] %s %d%%\n", kws_labels[word], (int)(p * 100));
+            if (word == KW_OTMENA) SAY(okay);
             stop_listening();
             return;
         }

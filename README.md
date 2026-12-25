@@ -8,17 +8,22 @@ Speech never leaves the board. Only the resulting command (for example "show the
 
 ## Commands
 
-| Say | Answer | DigiFrame |
+Start with **«Эй, Сова»** and wait for «Слушаю» (blue LED on). Then:
+
+| Say | Answer | Effect |
 |---|---|---|
-| **Эй, Сова** | Слушаю. | (blue LED on: waiting for a command, 5 s) |
-| Включить / Выключить | Включаю. / Выключаю. | on / dark |
-| Ярче / Тускнее | Делаю ярче. / Делаю тускнее. | brightness ±25% |
-| Часы | Показываю часы. | clock |
-| Погода | Показываю погоду. | weather |
-| Воздух | Показываю воздух. | air quality |
-| Сердце | Показываю сердце. | heart |
-| Картинка | Меняю картинку. | next picture |
-| Отмена | Отменяю. | nothing |
+| Рамка, включить / Рамка, выключить | Включаю. / Выключаю. | DigiFrame on / dark |
+| Рамка, ярче / Рамка, тускнее | Делаю ярче. / Делаю тускнее. | brightness ±25% |
+| Рамка, часы | Показываю часы. | clock |
+| Рамка, погода | Показываю погоду. | weather |
+| Рамка, воздух | Показываю воздух. | air quality |
+| Рамка, сердце | Показываю сердце. | heart |
+| Рамка, следующая картинка | Меняю картинку. | next picture |
+| Помощь | says all commands | keeps listening |
+| Отмена | Отменяю. | cancel |
+
+Everything for the DigiFrame starts with «Рамка», so other devices can get names of their own later. A pause
+after it is fine. Without any command it gives up after 5 s.
 
 Button S1 does the same as the wake phrase. The board does not listen while it speaks. The green LED
 follows on / off and brightness, so everything can be tried without a DigiFrame.

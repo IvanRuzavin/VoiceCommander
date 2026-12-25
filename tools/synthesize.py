@@ -1,6 +1,7 @@
 """
 Speak the vocabulary with many synthetic voices:
-    python synthesize.py <voices dir> <out dir> <part> <parts>
+    python synthesize.py <voices dir> <out dir> <part> <parts> [text,text,... or phrases]
+The last argument limits it to new texts, so that earlier clips can be kept.
 <voices dir> holds Piper voices (huggingface.co/rhasspy/piper-voices): ru_RU-*.onnx and
 libritts_r.onnx, an English voice with 904 speakers that also copes with Russian sounds.
 ruslan and the last speakers of libritts_r are kept out of training, for testing.
@@ -9,7 +10,7 @@ import glob, os, sys
 import numpy as np, onnxruntime, soxr
 from piper_tts.config import SynthesisConfig
 from piper_tts.voice import PiperVoice
-from words import COMMANDS, LOOKALIKES
+from words import COMMANDS, LOOKALIKES, PHRASES
 
 voices, out, part, parts = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 TEST_VOICE, TEST_SPEAKERS = 'ruslan', 850
@@ -29,6 +30,14 @@ for name, texts in list(COMMANDS.items()) + [('_other', LOOKALIKES)]:
         else:
             jobs += [(multi, s, text, name, 0) for s in range(TEST_SPEAKERS) for i in range(2) if (s * 2 + i) % share == k]
             jobs += [(multi, s, text, name, 2) for s in range(TEST_SPEAKERS, 904) if s % share == k]
+only = sys.argv[5].split(',') if len(sys.argv) > 5 else None
+if only: jobs = [j for j in jobs if j[2] in only]
+if not only or 'phrases' in only:       # fluent "рамка, часы": voice, speaker, text, class, split
+    for k, (name, text) in enumerate(PHRASES):
+        for v in russian: jobs += [(v, None, text, name, 2 if TEST_VOICE in v else 0)] * (15 if TEST_VOICE in v else 45)
+        jobs += [(multi, (k * 53 + i * 7) % TEST_SPEAKERS, text, name, 0) for i in range(120)]
+        jobs += [(multi, TEST_SPEAKERS + (k * 7 + i) % 54, text, name, 2) for i in range(10)]
+phrases = {text for _, text in PHRASES}; whole = []
 jobs = sorted(jobs[part::parts], key=lambda j: j[0]); rng = np.random.default_rng(100 + part)
 loaded, model, clips, meta, phonemes = None, None, [], [], {}
 one = onnxruntime.SessionOptions(); one.intra_op_num_threads = one.inter_op_num_threads = 1     # run several parts instead
@@ -36,7 +45,8 @@ one = onnxruntime.SessionOptions(); one.intra_op_num_threads = one.inter_op_num_
 
 def save():
     os.makedirs(out, exist_ok=True)
-    np.savez(f'{out}/synth{part}.npz', audio=np.concatenate(clips), length=np.array([len(c) for c in clips]), meta=np.array(meta))
+    if whole: np.savez(f'{out}/phrases{part}.npz', audio=np.concatenate([a for a, _ in whole]), length=np.array([len(a) for a, _ in whole]), meta=np.array([m for _, m in whole]))
+    np.savez(f'{out}/synth{"-more" if only else ""}{part}.npz', audio=np.concatenate(clips), length=np.array([len(c) for c in clips]), meta=np.array(meta))
 
 
 for n, (path, speaker, text, name, split) in enumerate(jobs):
@@ -53,7 +63,11 @@ for n, (path, speaker, text, name, split) in enumerate(jobs):
     e = np.sqrt(np.convolve(a ** 2, np.ones(160) / 160, 'same')); k = np.flatnonzero(e > 0.02)
     if len(k) < 1600: continue
     a = a[max(0, k[0] - 160):k[-1] + 320]
+    kind = ''
+    if text in phrases:
+        if split == 2: whole.append(((a * 20000).astype(np.int16), (name, text, os.path.basename(path)[:-5] + f':{speaker}')))
+        a = a[-20000:]; kind = 'phrase/'        # its end is what the network sees when the word is complete
     if len(a) > 20000: continue         # longer than the window
-    clips.append((a * 20000).astype(np.int16)); meta.append((name, text, os.path.basename(path)[:-5] + f':{speaker}', split))
+    clips.append((a * 20000).astype(np.int16)); meta.append((name, text, kind + os.path.basename(path)[:-5] + f':{speaker}', split))
 save()
 print(len(clips), 'clips of', len(jobs), 'median length %.2f s' % (np.median([len(c) for c in clips]) / 16000))
